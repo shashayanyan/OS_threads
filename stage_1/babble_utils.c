@@ -1,6 +1,6 @@
 #include "babble_utils.h"
 #include "babble_types.h"
-
+#include <pthread.h>
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -262,3 +262,85 @@ void random_delay(int activated)
     }
 }
 
+
+th_queue* create_th_queue(){
+    th_queue *q = (th_queue*)malloc(sizeof(th_queue));
+    if (!q) { 
+        perror("Failed to create queue");
+        return NULL;
+    }
+    q->front = q->rear = NULL;
+    return q;
+}
+
+void enqueue(th_queue *q, pthread_t thr, int id){
+    th_queue_node *new_node = (th_queue_node*)malloc(sizeof(th_queue_node*))
+    if (!new_node) {
+        perror("Failed to add to queue");
+        return;
+    }
+    new_node->thr = thr;
+    new_node->id = id;
+    new_node->next = NULL;
+    if (q->rear == NULL){
+        q->front = q->rear = new_node;
+        return
+    }
+    q->rear->next = new_node;
+    q->rear = new_node;
+}
+
+pthread_t dequeue(th_queue *q){
+    if (q->front == NULL){
+        perror("Queue empty");
+        return NULL;
+    }
+    th_queue_node *tmp = q->front;
+    pthread_t thr = tmp->thr;
+    q->front = q->front->next;
+    if (q->front == NULL){
+        q->rear = NULL;
+    }
+    free(tmp);
+    return thr;
+}
+
+pthread_t front(th_queue *q){
+    if (q->front == NULL){
+        return NULL;
+    }
+    return q->front->thr;
+}
+
+void delete_node_by_id(th_queue *q, int id){
+    th_queue_node *tmp = q->front, *prev = NULL;
+    while (tmp != NULL && tmp->id != id) {
+        prev = tmp;
+        tmp = tmp->next;
+    }
+    if (tmp == NULL) {
+        perror("Thread with given id not found");
+        return;
+    }
+    if (prev == NULL){
+        q->front = tmp->next;
+    } else {
+        prev->next = tmp->next;
+    }
+    if (tmp == q->rear) {
+        q->rear = prev;
+    }
+    free(tmp);
+}
+
+void destroy_th_queue(th_queue *q){
+    th_queue_node *current = q->front;
+    th_queue_node *next;
+    while (current != NULL){
+        next = current->next;
+        free(current);
+        current = next;
+    }
+    q->front = q->rear = NULL;
+    free(q)
+}
