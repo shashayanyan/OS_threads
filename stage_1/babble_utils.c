@@ -274,7 +274,7 @@ th_queue* create_th_queue(){
 }
 
 void enqueue(th_queue *q, pthread_t thr, int id){
-    th_queue_node *new_node = (th_queue_node*)malloc(sizeof(th_queue_node*))
+    th_queue_node *new_node = (th_queue_node*)malloc(sizeof(th_queue_node*));
     if (!new_node) {
         perror("Failed to add to queue");
         return;
@@ -284,7 +284,7 @@ void enqueue(th_queue *q, pthread_t thr, int id){
     new_node->next = NULL;
     if (q->rear == NULL){
         q->front = q->rear = new_node;
-        return
+        return;
     }
     q->rear->next = new_node;
     q->rear = new_node;
@@ -342,5 +342,5 @@ void destroy_th_queue(th_queue *q){
         current = next;
     }
     q->front = q->rear = NULL;
-    free(q)
+    free(q);
 }
