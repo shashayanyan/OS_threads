@@ -174,13 +174,13 @@ void *executor_thread_function(void *arg)
         answer_t *answer = NULL;
         
         if (process_command(cmd, &answer) == -1) {
-            fprintf(stderr, "Warning: Failed to process command from client %lu\n", cmd->key);
+            fprintf(stderr, "Warning: unable to process command from client %lu\n", cmd->key);
         }
         free(cmd);
 
         if (answer != NULL) {
             if (send_answer_to_client(answer) == -1) {
-                fprintf(stderr, "Warning: Unable to send answer to client %lu\n", answer->key);
+                fprintf(stderr, "Warning: unable to answer command from client %lu\n", answer->key);
             }
             free_answer(answer);
         }
@@ -195,6 +195,7 @@ void *communication_thread_function(void *arg)
     int client_fd = *(int *)arg;
     free(arg);
 
+    unsigned long client_key=0;
     char *recv_buff = NULL;
     int recv_size;
     command_t *cmd = NULL;
@@ -205,23 +206,26 @@ void *communication_thread_function(void *arg)
     memset(client_name, 0, BABBLE_ID_SIZE+1);
     // Handle LOGIN
     if ((recv_size = network_recv(client_fd, (void **)&recv_buff)) < 0) {
-        fprintf(stderr, "Error: Failed to receive from client\n");
+        fprintf(stderr, "Error -- recv from client\n");
         close(client_fd);
         return NULL;
     }
 
     cmd = new_command(0);
     if (parse_command(recv_buff, cmd) == -1 || cmd->cid != LOGIN) {
-        fprintf(stderr, "Error: Invalid LOGIN message\n");
+        fprintf(stderr, "Error -- in LOGIN message\n");
         close(client_fd);
         free(cmd);
         free(recv_buff);
         return NULL;
     }
 
+    /* before processing the command, we should register the
+    * socket associated with the new client; this is to be done only
+    * for the LOGIN command */
     cmd->sock = client_fd;
     if (process_command(cmd, &answer) == -1) {
-        fprintf(stderr, "Error: Failed to process LOGIN command\n");
+        fprintf(stderr, "Error -- in LOGIN\n");
         close(client_fd);
         free(cmd);
         free(recv_buff);
@@ -229,7 +233,7 @@ void *communication_thread_function(void *arg)
     }
 
     if (send_answer_to_client(answer) == -1) {
-        fprintf(stderr, "Error: Failed to send LOGIN ack\n");
+        fprintf(stderr, "Error -- in LOGIN ack\n");
         close(client_fd);
         free(cmd);
         free_answer(answer);
@@ -237,13 +241,18 @@ void *communication_thread_function(void *arg)
         return NULL;
     }
     free_answer(answer);
+    /* let's store the key locally */
+    client_key = cmd->key;
+
+    strncpy(client_name, cmd->msg, BABBLE_ID_SIZE);
     free(recv_buff);
+    free(cmd);
 
     // Loop to receive and queue commands from this client
     while ((recv_size = network_recv(client_fd, (void **)&recv_buff)) > 0) {
-        cmd = new_command(cmd->key);
+        cmd = new_command(client_key);
         if (parse_command(recv_buff, cmd) == -1) {
-            fprintf(stderr, "Warning: Failed to parse message from client\n");
+            fprintf(stderr, "Warning: unable to parse message from client\n");
             notify_parse_error(cmd, recv_buff, &answer);
             send_answer_to_client(answer);
             free_answer(answer);
@@ -319,7 +328,7 @@ int main(int argc, char *argv[])
 
 
     /* seed for the per-thread random number generator */
-    //fastRandomSetSeed(time(NULL)+pthread_self()*100);
+    fastRandomSetSeed(time(NULL)+pthread_self()*100);
 
     /* main server loop */
     while (1) {
