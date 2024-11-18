@@ -3,6 +3,12 @@
 
 #include "babble_types.h"
 
+typedef enum
+{
+    READING=-1,
+    WRITING=1,
+    IDLE=0
+} state_t;
 /* array storing a pointer to each registered client */
 extern client_bundle_t *registration_table[MAX_CLIENT];
 

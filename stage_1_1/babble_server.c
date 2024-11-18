@@ -146,8 +146,9 @@ void command_buffer_enqueue(command_t *cmd)
         pthread_cond_wait(&buffer_not_full, &buffer_lock);
     }
     command_buffer[command_count++] = cmd;
-    pthread_cond_signal(&buffer_not_empty);
     pthread_mutex_unlock(&buffer_lock);
+    pthread_cond_signal(&buffer_not_empty);
+    
 }
 
 // ///////////////////////////////////////////////////// new
@@ -159,8 +160,8 @@ command_t *command_buffer_dequeue()
         pthread_cond_wait(&buffer_not_empty, &buffer_lock);
     }
     command_t *cmd = command_buffer[--command_count];
-    pthread_cond_signal(&buffer_not_full);
     pthread_mutex_unlock(&buffer_lock);
+    pthread_cond_signal(&buffer_not_full);
     return cmd;
 }
 
