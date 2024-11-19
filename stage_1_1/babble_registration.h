@@ -9,6 +9,9 @@ typedef enum
     WRITING=1,
     IDLE=0
 } state_t;
+
+void initialize_sem_reg();
+
 /* array storing a pointer to each registered client */
 extern client_bundle_t *registration_table[MAX_CLIENT];
 

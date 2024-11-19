@@ -175,36 +175,52 @@ command_t* new_command(unsigned long key)
 
 
 
-client_bundle_t *followers_loockup(client_bundle_t *client)
+int followers_update_timelines(client_bundle_t *client,command_t *cmd)
 {
-    sem_wait(&(client->mutex));
-    client->nb_readers_flw++;
-    if(client->nb_readers_flw==1)
+    sem_wait(&(client->mutex_flw));
+    client->nb_reader_flw++;
+    if(client->nb_reader_flw==1)
     {
         sem_wait(&(client->rw_mutex_flw));
     }
-    sem_post(&(client->mutex));
+    sem_post(&(client->mutex_flw));
+
+    int disconnected=0;
     for (int i=0;i<client->nb_followers;i++)
     {
-        if(client->followers[i]->key == client->key)
-            sem_wait(&(client->mutex));
-            client->nb_readers_flw--;
-            if(client->nb_readers_flw==0)
+        if(!client->followers[i]->disconnected)
+        {
+             sem_wait(&(client->mutex_flw));
+            client->nb_reader_flw--;
+            if(client->nb_reader_flw==0)
             {
                 sem_post(&(client->rw_mutex_flw));
             }
-            sem_post(&(client->mutex));
-            return client->followers[i];
+            sem_post(&(client->mutex_flw));
+
+            timeline_insert(client->followers[i]->timeline, client, cmd->msg);
+            
+            sem_wait(&(client->mutex_flw));
+            client->nb_reader_flw++;
+            if(client->nb_reader_flw==1)
+            {
+                sem_wait(&(client->rw_mutex_flw));
+            }
+            sem_post(&(client->mutex_flw));
+        }
+        else
+            disconnected=1;
     }
-    sem_wait(&(client->mutex));
-    client->nb_readers_flw--;
-    if(client->nb_readers_flw==0)
+    sem_wait(&(client->mutex_flw));
+    client->nb_reader_flw--;
+    if(client->nb_reader_flw==0)
     {
         sem_post(&(client->rw_mutex_flw));
     }
-    sem_post(&(client->mutex));
-    return NULL;
+    sem_post(&(client->mutex_flw));
+    return disconnected;
 }
+
 int followers_insert(client_bundle_t *client, client_bundle_t *f_client)
 {
     sem_wait(&(f_client->rw_mutex_flw));
@@ -216,8 +232,10 @@ int followers_insert(client_bundle_t *client, client_bundle_t *f_client)
     for (int i=0;i<f_client->nb_followers;i++)
     {
         if(f_client->key==client->key)
+        {
             sem_post(&(f_client->rw_mutex_flw));
             return 1;
+        }
     }
     f_client->followers[f_client->nb_followers]=client;
     f_client->nb_followers++;
@@ -225,25 +243,22 @@ int followers_insert(client_bundle_t *client, client_bundle_t *f_client)
     return 0;
 }
 
-int followers_insert(client_bundle_t *client, client_bundle_t *f_client)
+void followers_remove_disconnected(client_bundle_t *client)
 {
-    sem_wait(&(f_client->rw_mutex_flw));
-    if(!f_client->nb_followers)
+    sem_wait(&(client->rw_mutex_flw));
+    for (int i=0;i<client->nb_followers;i++)
     {
-        sem_post(&(f_client->rw_mutex_flw));
-        return -1;
+        if(client->followers[i]->disconnected)
+        {
+            printf("### Client %s removed disconnected client %s from its list of followers\n", client->client_name, client->followers[i]->client_name);
+            client->followers[i] = client->followers[client->nb_followers - 1];
+            client->nb_followers--;
+        }
     }
-    for (int i=0;i<f_client->nb_followers;i++)
-    {
-        if(f_client->key==client->key)
-            f_client->followers[i]=f_client->followers[f_client->nb_followers];
-            f_client->nb_followers--;
-            sem_post(&(f_client->rw_mutex_flw));
-            return 0;
-    }
-    sem_post(&(f_client->rw_mutex_flw));
-    return -2;
+    sem_post(&(client->rw_mutex_flw));
 }
+
+
 int run_login_command(command_t *cmd, answer_t **answer)
 {
     answer_t *the_answer=NULL;
@@ -263,10 +278,8 @@ int run_login_command(command_t *cmd, answer_t **answer)
 
     sem_init(&client_data->rw_mutex_flw,0,1);
     sem_init(&client_data->mutex_flw,0,1);
-    sem_init(&client_data->rw_mutex_tml,0,1);
-    sem_init(&client_data->mutex_tml,0,1);
+    
     client_data->nb_reader_flw=0;
-    client_data->nb_reader_tml=0;
 
     client_data->timeline = timeline_create(client_data->key);
 
@@ -306,7 +319,6 @@ int run_publish_command(command_t *cmd, answer_t **answer)
 {
     time_t date =0;
     client_bundle_t *client = registration_lookup(cmd->key);
-    int i=0;
     
     answer_t *the_answer=NULL;
     char* msg_buffer=NULL;
@@ -320,30 +332,26 @@ int run_publish_command(command_t *cmd, answer_t **answer)
         return -1;
     }
     
-    for(i=0; i<client->nb_followers; i++){
-        if(!client->followers[i]->disconnected){
-            date = timeline_insert(client->followers[i]->timeline, client, cmd->msg);
-        }
-        else{
-            client_disconnected = 1;
-        }
-    }
     
-    /* removing disconnected clients from the list of followers */
+    client_disconnected=followers_update_timelines(client,cmd);
+    
+    /* removing disconnected clients from the list of followers 
     if(client_disconnected){
         for(i=0; i<client->nb_followers; i++){
             if(client->followers[i]->disconnected){
-                /* remove the client from the set of followers */
+                /* remove the client from the set of followers 
                 printf("### Client %s removed disconnected client %s from its list of followers\n", client->client_name, client->followers[i]->client_name);
                 client->followers[i] = client->followers[client->nb_followers - 1];
                 client->nb_followers--;
                 /* decrease the index to go through the follower we moved
-                   in the array */
+                   in the array 
                 i--;
             }
         }
     }
-    
+    */
+    if(client_disconnected)
+        followers_remove_disconnected(client);
     //printf("### Client %s published { %s } at date %ld\n", client->client_name, cmd->msg, date);
 
     if(cmd->answer_expected){
@@ -387,21 +395,15 @@ int run_follow_command(command_t *cmd, answer_t **answer)
     }
     
     /* if client is not already followed, add it */
-    pthread_mutex_lock(&f_client->mtx);
-    int i=0;
-    for(i=0; i<f_client->nb_followers; i++){
-        if(f_client->followers[i]->key == client->key){
-            break;
-        }
-    }
-    if(i == f_client->nb_followers){
-        f_client->followers[i]=client;
-        f_client->nb_followers++;
-    }
-    else{
+    int i;
+    if(( i=followers_insert(client,f_client))==1)
         printf("Warning: %s already follows %s\n", client->client_name, f_client->client_name);
-    }
-    pthread_mutex_unlock(&f_client->mtx);
+    else if(i==-1)
+        {
+            printf("Error: %s has exceeded its limit for followers\n", client->client_name, f_client->client_name);
+            generate_cmd_error(cmd, answer);        
+            return 0;
+        }
 
     /* generate answer to client */
     if(cmd->answer_expected){

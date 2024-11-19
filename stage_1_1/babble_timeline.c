@@ -13,6 +13,10 @@ timeline_t* timeline_create(unsigned long client_key)
     tm->youngest = 0;
     tm->count_recent_adds = 0;
     tm->key = client_key;
+
+    sem_init(&tm->rw_mutex_tml,0,1);
+    sem_init(&tm->mutex_tml,0,1);
+    tm->nb_reader_tml=0;
     
     return tm;
 }
@@ -25,6 +29,7 @@ void timeline_free(timeline_t *timeline)
 
 time_t timeline_insert(timeline_t *tm, client_bundle_t *publisher, char *msg)
 {
+    sem_wait(&tm->rw_mutex_tml);
     struct timespec tt;
     
     publication_t *pub= &tm->circular_buffer[tm->youngest];
@@ -41,12 +46,18 @@ time_t timeline_insert(timeline_t *tm, client_bundle_t *publisher, char *msg)
     tm->youngest = (tm->youngest + 1) % BABBLE_TIMELINE_MAX;
 
     tm->count_recent_adds++;
-
+    sem_post(&tm->rw_mutex_tml);
     return pub->date;
 }
 
 void timeline_generate_summary(timeline_t *tm, answer_t **answer)
 {
+    sem_wait(&tm->mutex_tml);
+    tm->nb_reader_tml++;
+    if(tm->nb_reader_tml==1)
+        sem_wait(&tm->rw_mutex_tml);
+    sem_post(&tm->mutex_tml);
+
     answer_t *the_answer=NULL;
     unsigned int index_first=0;
 
@@ -78,4 +89,9 @@ void timeline_generate_summary(timeline_t *tm, answer_t **answer)
     tm->count_recent_adds = 0;
     
     *answer = the_answer;
+    sem_wait(&tm->mutex_tml);
+    tm->nb_reader_tml--;
+    if(!tm->nb_reader_tml)
+        sem_post(&tm->rw_mutex_tml);
+    sem_post(&tm->mutex_tml);
 }

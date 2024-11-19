@@ -17,7 +17,7 @@
 #include "babble_communication.h"
 #include "babble_server_answer.h"
 #include "fastrand.h"
-
+#define NB_EXEC_THREAD 10
 
 /* to activate random delays in the processing of messages */
 int random_delay_activated;
@@ -275,6 +275,7 @@ void *communication_thread_function(void *arg)
 
 int main(int argc, char *argv[])
 {
+    initialize_sem_reg();
     int sockfd, newsockfd;
     int portno=BABBLE_PORT;
     
@@ -324,8 +325,12 @@ int main(int argc, char *argv[])
     // ////////////////////////////////////////////////////////// new
     // Start the executor thread
     pthread_t executor_thread;
-    pthread_create(&executor_thread, NULL, executor_thread_function, NULL);
-    pthread_detach(executor_thread);
+
+    for (int i=0;i<NB_EXEC_THREAD;i++)
+    {
+        pthread_create(&executor_thread, NULL, executor_thread_function, NULL);
+        pthread_detach(executor_thread);
+    }
 
 
     /* seed for the per-thread random number generator */

@@ -35,8 +35,8 @@ typedef struct client_bundle{
     int sock;              /* socket to communicate with this client */
     struct timeline *timeline;   /* timeline of the client */
 
-    sem_t rw_mutex_flw, mutex_flw, rw_mutex_tml, mutex_tml; /*semaphores for reader writer exclusion of list of followers and timeline*/
-    int nb_reader_flw, nb_reader_tml;/*The number of active followers*/
+    sem_t rw_mutex_flw, mutex_flw;/*semaphores for reader writer exclusion of list of followers and timeline*/
+    int nb_reader_flw;/*The number of active followers*/
     
     struct client_bundle *followers[MAX_CLIENT];  /* key of the followers */
     unsigned int nb_followers;

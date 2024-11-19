@@ -3,6 +3,8 @@
 
 #include <time.h>
 #include <inttypes.h>
+#include <pthread.h>
+#include <semaphore.h>
 
 #include "babble_config.h"
 #include "babble_server_answer.h"
@@ -22,6 +24,9 @@ typedef struct timeline{
     unsigned int youngest; /* index of the most recent message */
     unsigned int count_recent_adds; /* count the numbers of inserts
                                      * since the last summary */
+    sem_t rw_mutex_tml, mutex_tml;
+    int nb_reader_tml;
+    
     unsigned long key; /* key of associated client */
 }timeline_t;
 
