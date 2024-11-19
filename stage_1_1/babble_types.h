@@ -2,7 +2,8 @@
 #define __BABBLE_TYPES_H__
 
 #include <time.h>
-
+#include <pthread.h>
+#include <semaphore.h>
 #include "babble_config.h"
 
 /* forward declaration, defined in babble_timeline.h */
@@ -33,6 +34,10 @@ typedef struct client_bundle{
                                           * client */
     int sock;              /* socket to communicate with this client */
     struct timeline *timeline;   /* timeline of the client */
+
+    sem_t rw_mutex_flw, mutex_flw, rw_mutex_tml, mutex_tml; /*semaphores for reader writer exclusion of list of followers and timeline*/
+    int nb_reader_flw, nb_reader_tml;/*The number of active followers*/
+    
     struct client_bundle *followers[MAX_CLIENT];  /* key of the followers */
     unsigned int nb_followers;
     unsigned int disconnected; /* set to 1 when client has

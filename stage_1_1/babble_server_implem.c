@@ -7,7 +7,8 @@
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <arpa/inet.h>
-
+#include <pthread.h>
+#include <semaphore.h>
 #include "babble_server.h"
 #include "babble_utils.h"
 #include "babble_types.h"
@@ -174,6 +175,75 @@ command_t* new_command(unsigned long key)
 
 
 
+client_bundle_t *followers_loockup(client_bundle_t *client)
+{
+    sem_wait(&(client->mutex));
+    client->nb_readers_flw++;
+    if(client->nb_readers_flw==1)
+    {
+        sem_wait(&(client->rw_mutex_flw));
+    }
+    sem_post(&(client->mutex));
+    for (int i=0;i<client->nb_followers;i++)
+    {
+        if(client->followers[i]->key == client->key)
+            sem_wait(&(client->mutex));
+            client->nb_readers_flw--;
+            if(client->nb_readers_flw==0)
+            {
+                sem_post(&(client->rw_mutex_flw));
+            }
+            sem_post(&(client->mutex));
+            return client->followers[i];
+    }
+    sem_wait(&(client->mutex));
+    client->nb_readers_flw--;
+    if(client->nb_readers_flw==0)
+    {
+        sem_post(&(client->rw_mutex_flw));
+    }
+    sem_post(&(client->mutex));
+    return NULL;
+}
+int followers_insert(client_bundle_t *client, client_bundle_t *f_client)
+{
+    sem_wait(&(f_client->rw_mutex_flw));
+    if(f_client->nb_followers>=MAX_CLIENT)
+    {
+        sem_post(&(f_client->rw_mutex_flw));
+        return -1;
+    }
+    for (int i=0;i<f_client->nb_followers;i++)
+    {
+        if(f_client->key==client->key)
+            sem_post(&(f_client->rw_mutex_flw));
+            return 1;
+    }
+    f_client->followers[f_client->nb_followers]=client;
+    f_client->nb_followers++;
+    sem_post(&(f_client->rw_mutex_flw));
+    return 0;
+}
+
+int followers_insert(client_bundle_t *client, client_bundle_t *f_client)
+{
+    sem_wait(&(f_client->rw_mutex_flw));
+    if(!f_client->nb_followers)
+    {
+        sem_post(&(f_client->rw_mutex_flw));
+        return -1;
+    }
+    for (int i=0;i<f_client->nb_followers;i++)
+    {
+        if(f_client->key==client->key)
+            f_client->followers[i]=f_client->followers[f_client->nb_followers];
+            f_client->nb_followers--;
+            sem_post(&(f_client->rw_mutex_flw));
+            return 0;
+    }
+    sem_post(&(f_client->rw_mutex_flw));
+    return -2;
+}
 int run_login_command(command_t *cmd, answer_t **answer)
 {
     answer_t *the_answer=NULL;
@@ -190,6 +260,13 @@ int run_login_command(command_t *cmd, answer_t **answer)
     strncpy(client_data->client_name, cmd->msg, BABBLE_ID_SIZE);
     client_data->sock = cmd->sock;
     client_data->key=cmd->key;
+
+    sem_init(&client_data->rw_mutex_flw,0,1);
+    sem_init(&client_data->mutex_flw,0,1);
+    sem_init(&client_data->rw_mutex_tml,0,1);
+    sem_init(&client_data->mutex_tml,0,1);
+    client_data->nb_reader_flw=0;
+    client_data->nb_reader_tml=0;
 
     client_data->timeline = timeline_create(client_data->key);
 
@@ -310,13 +387,13 @@ int run_follow_command(command_t *cmd, answer_t **answer)
     }
     
     /* if client is not already followed, add it */
+    pthread_mutex_lock(&f_client->mtx);
     int i=0;
     for(i=0; i<f_client->nb_followers; i++){
         if(f_client->followers[i]->key == client->key){
             break;
         }
     }
-
     if(i == f_client->nb_followers){
         f_client->followers[i]=client;
         f_client->nb_followers++;
@@ -324,6 +401,7 @@ int run_follow_command(command_t *cmd, answer_t **answer)
     else{
         printf("Warning: %s already follows %s\n", client->client_name, f_client->client_name);
     }
+    pthread_mutex_unlock(&f_client->mtx);
 
     /* generate answer to client */
     if(cmd->answer_expected){
