@@ -36,7 +36,7 @@ client_bundle_t* registration_lookup(unsigned long key)
     if(nb_reader==1)
         sem_wait(&rw_mutex);
     sem_post(&mutex);
-
+    //printf("r in\n");
     int i=0;
     client_bundle_t *c = NULL;
 
@@ -53,7 +53,7 @@ client_bundle_t* registration_lookup(unsigned long key)
     if(nb_reader==0)
         sem_post(&rw_mutex);
     sem_post(&mutex);
-
+    //printf("r out\n");
     return c;
 }
 
@@ -61,8 +61,7 @@ int registration_insert(client_bundle_t* cl)
 {   
 
     sem_wait(&rw_mutex);
-    if(nb_readers) printf("fucking error\n");
-    //printf("writer in\n");
+    //printf("w in\n");
     if(nb_registered_clients == MAX_CLIENT){
         fprintf(stderr, "ERROR: MAX NUMBER OF CLIENTS REACHED\n");
         sem_post(&rw_mutex);
@@ -90,7 +89,7 @@ int registration_insert(client_bundle_t* cl)
     registration_table[nb_registered_clients]=cl;
     nb_registered_clients++;
     sem_post(&rw_mutex);
-    
+    //printf("w out\n");
     return 0;
 }
 

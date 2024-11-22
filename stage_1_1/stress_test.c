@@ -103,7 +103,7 @@ static void *client_thread (void *arg)
     int nb_followers = client_follow_count(sockfd);
     if(nb_followers != data->nb_clients){
         fprintf(stderr,"*** Test Failed ***\n");
-        fprintf(stderr,"%s has  %d followers\n", client_name, nb_followers);
+        fprintf(stderr,"%s has  %d followers instead of %d\n", client_name, nb_followers,data->nb_clients);
         close(sockfd);
         exit(-1);
     }
@@ -215,7 +215,7 @@ static void *client_thread (void *arg)
     nb_followers = client_follow_count(sockfd);
     if(nb_followers != data->nb_clients){
         fprintf(stderr,"*** Test Failed ***\n");
-        fprintf(stderr,"%s has  %d followers\n", client_name, nb_followers);
+        fprintf(stderr,"%s has  %d followers instead of %d\n", client_name, nb_followers,data->nb_clients);
         close(sockfd);
         exit(-1);
     }

@@ -17,7 +17,7 @@
 #include "babble_communication.h"
 #include "babble_server_answer.h"
 #include "fastrand.h"
-#define NB_EXEC_THREAD 10
+#define NB_EXEC_THREAD 1
 
 /* to activate random delays in the processing of messages */
 int random_delay_activated;
@@ -142,12 +142,18 @@ static int process_command(command_t *cmd, answer_t **answer)
 void command_buffer_enqueue(command_t *cmd)
 {
     pthread_mutex_lock(&buffer_lock);
+    printf("p in\n");
     while (command_count == COMMAND_BUFFER_SIZE) {
+        printf("p out\n");
         pthread_cond_wait(&buffer_not_full, &buffer_lock);
+        printf("p in\n");
     }
     command_buffer[command_count++] = cmd;
+    printf("p out\n");
     pthread_mutex_unlock(&buffer_lock);
     pthread_cond_signal(&buffer_not_empty);
+    
+    
     
 }
 
@@ -156,12 +162,18 @@ void command_buffer_enqueue(command_t *cmd)
 command_t *command_buffer_dequeue()
 {
     pthread_mutex_lock(&buffer_lock);
+    printf("c in\n");
     while (command_count == 0) {
+        printf("c out\n");
         pthread_cond_wait(&buffer_not_empty, &buffer_lock);
+        printf("c in\n");
     }
     command_t *cmd = command_buffer[--command_count];
+    printf("c out\n");
     pthread_mutex_unlock(&buffer_lock);
     pthread_cond_signal(&buffer_not_full);
+    
+    
     return cmd;
 }
 
@@ -345,6 +357,7 @@ int main(int argc, char *argv[])
         }
         if ((*newsockfd = server_connection_accept(sockfd)) == -1) {
             free(newsockfd);
+            printf('here\n');
             continue;
         }
 

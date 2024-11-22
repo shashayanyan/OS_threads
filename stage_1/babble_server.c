@@ -21,6 +21,15 @@
 /* to activate random delays in the processing of messages */
 int random_delay_activated;
 
+// ///////////////////////////////////////////////////// new
+/* Command buffer and synchronization primitives */
+#define COMMAND_BUFFER_SIZE 100
+command_t *command_buffer[COMMAND_BUFFER_SIZE];
+int command_count = 0;
+pthread_mutex_t buffer_lock = PTHREAD_MUTEX_INITIALIZER;
+pthread_cond_t buffer_not_empty = PTHREAD_COND_INITIALIZER;
+pthread_cond_t buffer_not_full = PTHREAD_COND_INITIALIZER;
+
 
 static void display_help(char *exec)
 {
@@ -127,109 +136,157 @@ static int process_command(command_t *cmd, answer_t **answer)
     return res;
 }
 
-// definitions for stage 1
-#define THREAD_POOL_SIZE 10
-#define TASK_QUEUE_SIZE 100
-// ////////////////////////////////////
+// ///////////////////////////////////////////////////// new
+/* Function to enqueue commands in the buffer */
+void command_buffer_enqueue(command_t *cmd)
+{
+    pthread_mutex_lock(&buffer_lock);
+    printf("p in\n");
+    while (command_count == COMMAND_BUFFER_SIZE) {
+        printf("p out\n");
+        pthread_cond_wait(&buffer_not_full, &buffer_lock);
+        printf("p in\n");
+    }
+    command_buffer[command_count++] = cmd;
+    printf("p out\n");
+    pthread_mutex_unlock(&buffer_lock);
+    pthread_cond_signal(&buffer_not_empty);
+    
+    
+    
+}
 
+// ///////////////////////////////////////////////////// new
+/* Function to dequeue commands from the buffer */
+command_t *command_buffer_dequeue()
+{
+    pthread_mutex_lock(&buffer_lock);
+    printf("c in\n");
+    while (command_count == 0) {
+        printf("c out\n");
+        pthread_cond_wait(&buffer_not_empty, &buffer_lock);
+        printf("c in\n");
+    }
+    command_t *cmd = command_buffer[--command_count];
+    printf("c out\n");
+    pthread_mutex_unlock(&buffer_lock);
+    pthread_cond_signal(&buffer_not_full);
+    
+    
+    return cmd;
+}
 
-// variables for stage 1
-typedef struct {
-    int client_socket;
-} babble_task_t;
+// ////////////////////////////////////////////////////// new
+/* Executor thread function: Processes commands from the buffer */
+void *executor_thread_function(void *arg)
+{
+    fastRandomSetSeed(time(NULL) + pthread_self() * 100);
+    while (1) {
+        command_t *cmd = command_buffer_dequeue();
+        answer_t *answer = NULL;
+        
+        if (process_command(cmd, &answer) == -1) {
+            fprintf(stderr, "Warning: unable to process command from client %lu\n", cmd->key);
+        }
+        free(cmd);
 
-babble_task_t task_queue[TASK_QUEUE_SIZE];
-int queue_front = 0, queue_rear = 0;
-pthread_mutex_t queue_lock = PTHREAD_MUTEX_INITIALIZER;
-pthread_cond_t queue_cond = PTHREAD_COND_INITIALIZER;
-pthread_t thread_pool[THREAD_POOL_SIZE];
-// //////////////////////////////////////
+        if (answer != NULL) {
+            if (send_answer_to_client(answer) == -1) {
+                fprintf(stderr, "Warning: unable to answer command from client %lu\n", answer->key);
+            }
+            free_answer(answer);
+        }
+    }
+    return NULL;
+}
 
-// client handler function for the worker threads to call in stage 1
-void handle_client(int client_socket) {
-    char* recv_buff = NULL;
-    int recv_size = 0;
-    unsigned long client_key = 0;
-    command_t* cmd;
-    answer_t* answer = NULL;
+// ////////////////////////////////////////////////////////////// new
+/* Communication thread function: Handles individual client connection */
+void *communication_thread_function(void *arg)
+{
+    int client_fd = *(int *)arg;
+    free(arg);
 
-    // Receive and process LOGIN command
-    if ((recv_size = network_recv(client_socket, (void**)&recv_buff)) < 0) {
+    unsigned long client_key=0;
+    char *recv_buff = NULL;
+    int recv_size;
+    command_t *cmd = NULL;
+    answer_t *answer = NULL;
+
+    char client_name[BABBLE_ID_SIZE+1];
+
+    memset(client_name, 0, BABBLE_ID_SIZE+1);
+    // Handle LOGIN
+    if ((recv_size = network_recv(client_fd, (void **)&recv_buff)) < 0) {
         fprintf(stderr, "Error -- recv from client\n");
-        close(client_socket);
-        return;
+        close(client_fd);
+        return NULL;
     }
 
     cmd = new_command(0);
     if (parse_command(recv_buff, cmd) == -1 || cmd->cid != LOGIN) {
         fprintf(stderr, "Error -- in LOGIN message\n");
-        close(client_socket);
+        close(client_fd);
         free(cmd);
-        return;
+        free(recv_buff);
+        return NULL;
     }
 
-    cmd->sock = client_socket;
-
+    /* before processing the command, we should register the
+    * socket associated with the new client; this is to be done only
+    * for the LOGIN command */
+    cmd->sock = client_fd;
     if (process_command(cmd, &answer) == -1) {
         fprintf(stderr, "Error -- in LOGIN\n");
-        close(client_socket);
+        close(client_fd);
         free(cmd);
-        return;
+        free(recv_buff);
+        return NULL;
     }
 
-    send_answer_to_client(answer);
+    if (send_answer_to_client(answer) == -1) {
+        fprintf(stderr, "Error -- in LOGIN ack\n");
+        close(client_fd);
+        free(cmd);
+        free_answer(answer);
+        free(recv_buff);
+        return NULL;
+    }
     free_answer(answer);
+    /* let's store the key locally */
     client_key = cmd->key;
+
+    strncpy(client_name, cmd->msg, BABBLE_ID_SIZE);
     free(recv_buff);
     free(cmd);
 
-    // Loop on client commands
-    while ((recv_size = network_recv(client_socket, (void**)&recv_buff)) > 0) {
+    // Loop to receive and queue commands from this client
+    while ((recv_size = network_recv(client_fd, (void **)&recv_buff)) > 0) {
         cmd = new_command(client_key);
         if (parse_command(recv_buff, cmd) == -1) {
             fprintf(stderr, "Warning: unable to parse message from client\n");
             notify_parse_error(cmd, recv_buff, &answer);
-        } else {
-            process_command(cmd, &answer);
             send_answer_to_client(answer);
             free_answer(answer);
+            free(cmd);
+        } else {
+            command_buffer_enqueue(cmd);  // Add command to buffer for executor thread
         }
         free(recv_buff);
-        free(cmd);
     }
-    close(client_socket);
-}
-// //////////////////////////////////////////////////////////////////////////////////////
 
-// create worker thread functions for stage 1
-
-void* worker_thread(void* arg) {
-    while (1) {
-        // Wait for task
-        pthread_mutex_lock(&queue_lock);
-        while (queue_front == queue_rear) {
-            pthread_cond_wait(&queue_cond, &queue_lock);
-        }
-
-        // get the task 
-        babble_task_t task = task_queue[queue_front];
-        queue_front = (queue_front + 1) % TASK_QUEUE_SIZE;
-        pthread_mutex_unlock(&queue_lock);
-
-        // Processing 
-        handle_client(task.client_socket);
-    }
+    // Unregister client
+    cmd = new_command(cmd->key);
+    cmd->cid = UNREGISTER;
+    process_command(cmd, &answer);
+    free(cmd);
+    close(client_fd);
     return NULL;
-}
-
-// //////////////////////////////////////////////////////////////////////////////////////
-
-
-
-
+}    
 
 int main(int argc, char *argv[])
 {
+    initialize_sem_reg();
     int sockfd, newsockfd;
     int portno=BABBLE_PORT;
     
@@ -244,12 +301,6 @@ int main(int argc, char *argv[])
 
     command_t *cmd;
     answer_t *answer=NULL;
-
-    // initialize worker threads of threadpool for stage 1
-    for (int i = 0; i < THREAD_POOL_SIZE; ++i) {
-        pthread_create(&thread_pool[i], NULL, worker_thread, NULL);
-    }
-    // //////////////////////////////////////
     
     while ((opt = getopt (argc, argv, "+hp:r")) != -1){
         switch (opt){
@@ -282,23 +333,35 @@ int main(int argc, char *argv[])
 
     printf("Babble server bound to port %d\n", portno);    
 
+    // ////////////////////////////////////////////////////////// new
+    // Start the executor thread
+    pthread_t executor_thread;
+
+
+    pthread_create(&executor_thread, NULL, executor_thread_function, NULL);
+    pthread_detach(executor_thread);
+
+
     /* seed for the per-thread random number generator */
     fastRandomSetSeed(time(NULL)+pthread_self()*100);
 
     /* main server loop */
-    // new while loop for stage 1
     while (1) {
-        if ((newsockfd = server_connection_accept(sockfd)) == -1) {
-            return -1;
+        int *newsockfd = malloc(sizeof(int));
+        if (!newsockfd){
+            perror("alloc failed for memory socket");
+            continue;
+        }
+        if ((*newsockfd = server_connection_accept(sockfd)) == -1) {
+            free(newsockfd);
+            printf('here\n');
+            continue;
         }
 
-        pthread_mutex_lock(&queue_lock);
-        task_queue[queue_rear].client_socket = newsockfd;
-        queue_rear = (queue_rear + 1) % TASK_QUEUE_SIZE;
-        pthread_cond_signal(&queue_cond);
-        pthread_mutex_unlock(&queue_lock);
+        pthread_t comm_thread;
+        pthread_create(&comm_thread, NULL, communication_thread_function, newsockfd);
+        pthread_detach(comm_thread);
     }
-    // ////////////////////////////////////////////////////////
     
     close(sockfd);
     return 0;

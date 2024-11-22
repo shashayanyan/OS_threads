@@ -2,9 +2,11 @@
 #define __BABBLE_SERVER_H__
 
 #include <stdio.h>
-
+#include <pthread.h>
 #include "babble_types.h"
 #include "babble_server_answer.h"
+
+
 
 /* server starting date */
 extern time_t server_start;

@@ -17,16 +17,82 @@
 #include "babble_communication.h"
 #include "babble_server_answer.h"
 #include "fastrand.h"
-
-
+#include "buffer_types.h"
+#define NB_MAX_CMD 10
 /* to activate random delays in the processing of messages */
 int random_delay_activated;
 
+
+
+
+
+
+int nb_full=0;
+pthread_mutex_t mtx=PTHREAD_MUTEX_INITIALIZER;
+pthread_cond_t cnd1=PTHREAD_COND_INITIALIZER;
+pthread_cond_t cnd2=PTHREAD_COND_INITIALIZER;
+
+command_t *cmd_buff[NB_MAX_CMD];
+int return_p[NB_MAX_CMD];
+int return_a[NB_MAX_CMD];
+
+void executor()
+{
+    while(1)
+    {
+        pthread_mutex_lock(&mtx);
+        while(!nb_full)
+        {
+            pthread_cond_wat(&cnd1,&mtx);
+        }
+        command_t *cmd=cmd_buff[nb_full];
+        unsigned long key=cmd->key;
+        nb_full-=1;
+        pthread_mutex_unlock(&mtx);
+        pthread_cond_signal(&cnd1);
+        answer *answer=NULL;
+        add_to_buff_r(return_proc_cmd,key,process_command(cmd, &answer));
+        free(cmd);
+        add_to_buff_r(return_answ,key,send_answer_to_client(answer));
+        free_answer(answer);
+    }
+
+
+}
+
+void communication(int socket)
+{
+    char* recv_buff=NULL;
+    int recv_size=0;
+    
+    unsigned long client_key=0;
+    char client_name[BABBLE_ID_SIZE+1];
+
+    
+    memset(client_name, 0, BABBLE_ID_SIZE+1);
+    if((recv_size = network_recv(newsockfd, (void**)&recv_buff)) < 0){
+        fprintf(stderr, "Error -- recv from client\n");
+        close(newsockfd);
+        continue;
+    }
+
+    cmd = new_command(0);
+
+    if(parse_command(recv_buff, cmd) == -1 ){
+        fprintf(stderr, "Error -- in LOGIN message\n");
+        close(newsockfd);
+        free(cmd);
+        continue;
+    }
+    cmd->sock = newsockfd;
+
+}
 
 static void display_help(char *exec)
 {
     printf("Usage: %s -p port_number -r [activate_random_delays]\n", exec);
 }
+
 
 
 static int parse_command(char* str, command_t *cmd)
@@ -127,6 +193,8 @@ static int process_command(command_t *cmd, answer_t **answer)
 
     return res;
 }
+
+
 
 
 int main(int argc, char *argv[])
